@@ -20,6 +20,9 @@ algorithm-coach-web = "algorithm_coach.web.http_api:main"
 web = ["fastapi>=0.115,<1", "pydantic>=2.10,<3", "uvicorn>=0.30,<1"]
 web-test = ["httpx>=0.28,<1"]
 mcp = ["mcp>=2.3,<3"]
+# The demo chat host adds the Pydantic AI MCP client to the server SDK.
+# The anthropic extra makes the documented anthropic:<model-id> example start.
+mcp-demo = ["mcp>=2.3,<3", "pydantic-ai-slim[anthropic,mcp]>=2.79,<3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

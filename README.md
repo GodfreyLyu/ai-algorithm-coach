@@ -448,6 +448,38 @@ Business error codes stay distinct:
 
 A missing or blocked plan is `data.status`, not an error.
 
+### Chat host example (preview)
+
+`examples/coach_mcp/chat.py` is a terminal chat host built on Pydantic AI.
+It starts the stdio server with the current Python and loads the
+[MCP Skill](skills/algorithm-coach-mcp/SKILL.md) as its instructions.
+It needs the `mcp-demo` extra and a model name from `--model` or `ALGORITHM_COACH_MODEL`.
+The extra includes the Anthropic provider, so `anthropic:<model-id>` works as is.
+That provider reads its key from the `ANTHROPIC_API_KEY` environment variable.
+Other Pydantic AI providers need their own `pydantic-ai-slim` extra.
+
+```sh
+.venv/bin/python -m pip install -e '.[mcp-demo]'
+export ANTHROPIC_API_KEY=...   # Set in your shell. Never commit it.
+export ALGORITHM_COACH_MODEL='anthropic:<model-id>'
+.venv/bin/python examples/coach_mcp/chat.py --data-dir "$HOME/.local/share/algorithm-coach"
+```
+
+`--model anthropic:<model-id>` overrides `ALGORITHM_COACH_MODEL`.
+
+- Model credentials stay in the host. The server child gets only `PYTHONPATH`
+  and the MCP SDK's safe base environment.
+- Messages stay in host memory. The host hides `submission_id` from the model.
+  It creates the ID before sending and reuses it for the same write in one turn.
+- If a receipt is lost or `record_feedback` returns `storage_error`, the host
+  checks history by that ID. Without a match it reports the result as unconfirmed.
+  It does not resend.
+- Feedback calls run one at a time, even when one model response holds several.
+- After `revision_conflict`, the host re-reads the record and blocks more writes
+  to that attempt in the same turn. It never raises `expected_revision` itself.
+- The host rejects a non-integer `expected_revision`, such as `0.0`, before it
+  creates an ID or sends anything. The model can fix it in the same turn.
+
 ## Set a training scope
 
 Policies can restrict topics, difficulties, or specific problem IDs.
@@ -612,6 +644,7 @@ See [feedback semantics](docs/feedback-semantics.md).
 
 No third-party test dependency is required.
 The MCP stdio client tests are skipped unless the `mcp` extra is installed.
+The chat host tests also need the `mcp-demo` extra. They use scripted models only.
 
 ```sh
 python3.12 -m unittest discover -s tests -v
