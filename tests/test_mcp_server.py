@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from algorithm_coach.errors import CoachError
-from algorithm_coach.mcp_server import DB_NAME, PLAN_TOOL, daily_plan_tool
+from algorithm_coach.mcp_server import (DB_NAME, PLAN_TOOL, daily_plan_tool, problem_history_tool,
+                                        record_feedback_tool)
 from algorithm_coach.service import Coach
 
 MCP_AVAILABLE = importlib.util.find_spec("mcp") is not None
@@ -277,6 +278,90 @@ class PlanToolTests(unittest.TestCase):
             self.assertEqual(result["error"]["details"], {"expected_workspace_id": self.workspace_id,
                                                           "actual_workspace_id": other_id})
         self.assertFalse(_plan_exists(other_dir / DB_NAME, "2026-01-01"))
+
+    def test_history_and_feedback_check_identity_and_fields(self) -> None:
+        """Apply the identity check and the feedback field limit to the new handlers.
+
+        Inputs: A plan item, a second store, and an out-of-scope feedback field.
+        Outputs: workspace_mismatch, validation_error, then one applied revision.
+        Logic: Rejected calls must not reach Coach.submit_feedback.
+        Dependencies: problem_history_tool, record_feedback_tool, and _init_store.
+        """
+        item = self._call(training_date="2026-01-04", create_if_missing=True)["data"]["items"][0]
+        other_dir = Path(self.temp.name) / "other"
+        _init_store(other_dir)
+        mismatches = [problem_history_tool(other_dir / DB_NAME, self.workspace_id, item["problem_id"]),
+                      record_feedback_tool(other_dir / DB_NAME, self.workspace_id, item["attempt_id"],
+                                           "unit-mismatch", 0, {"result": "C"})]
+        for result in mismatches:
+            self.assertEqual(result["error"]["code"], "workspace_mismatch")
+        extra = record_feedback_tool(self.db, self.workspace_id, item["attempt_id"], "unit-extra", 0,
+                                     {"result": "C", "explanation": "clear"})
+        self.assertEqual((extra["error"]["code"], extra["error"]["details"]),
+                         ("validation_error", {"unknown_fields": ["explanation"]}))
+        saved = record_feedback_tool(self.db, self.workspace_id, item["attempt_id"], "unit-ok", 0,
+                                     {"result": "C", "elapsed_minutes": 28})
+        self.assertEqual((saved["data"]["revision"], saved["data"]["status"]), (1, "applied"))
+        history = problem_history_tool(self.db, self.workspace_id, item["problem_id"])["data"]
+        self.assertEqual([entry["submission_id"] for entry in history["attempts"][0]["revisions"]],
+                         ["unit-ok"])
+
+    def test_history_reads_summary_and_revisions_from_one_snapshot(self) -> None:
+        """Keep the current revision and the revision list from one snapshot.
+
+        Inputs: One saved D/10 revision and a second Coach that writes C/28.
+        Outputs: Every history response has a summary that matches its last revision.
+        Logic: Patch _feedback_history so the competing commit runs after _attempts
+        has read the summary and before the revision list is read. The second
+        connection has no busy wait, so a blocked commit fails at once.
+        Dependencies: problem_history_tool, record_feedback_tool, Coach, and mock.
+        """
+        item = self._call(training_date="2026-01-05", create_if_missing=True)["data"]["items"][0]
+        first = record_feedback_tool(self.db, self.workspace_id, item["attempt_id"], "race-d-10", 0,
+                                     {"result": "D", "elapsed_minutes": 10})
+        self.assertEqual(first["data"]["revision"], 1)
+        original = Coach._feedback_history
+        outcomes: list = []
+
+        def write_at_boundary(coach: Coach, attempt: dict) -> dict:
+            """Try one competing commit, then read the revision list.
+
+            Inputs: The reading Coach and its resolved attempt.
+            Outputs: The original _feedback_history result.
+            Logic: Run the write once, on a second real SQLite connection.
+            Record its receipt or its CoachError code.
+            Dependencies: Coach.submit_feedback and the original reader.
+            """
+            if not outcomes:
+                writer = Coach(self.db)
+                try:
+                    writer._db().execute("PRAGMA busy_timeout = 0")
+                    receipt = writer.submit_feedback(item["attempt_id"], "race-c-28", 1,
+                                                     {"result": "C", "elapsed_minutes": 28})
+                    outcomes.append(("applied", receipt["revision"]))
+                except CoachError as exc:
+                    outcomes.append(("error", exc.code))
+                finally:
+                    writer.close()
+            return original(coach, attempt)
+
+        with mock.patch.object(Coach, "_feedback_history", write_at_boundary):
+            raced = problem_history_tool(self.db, self.workspace_id, item["problem_id"])
+        self.assertEqual(len(outcomes), 1)
+        self.assertIn(outcomes[0], [("error", "storage_error"), ("applied", 2)])
+        (attempt,) = raced["data"]["attempts"]
+        self.assertEqual((attempt["revision"], attempt["feedback"]), (1, {"result": "D", "elapsed_minutes": 10}))
+        self.assertEqual([(entry["revision"], entry["submission_id"]) for entry in attempt["revisions"]],
+                         [(1, "race-d-10")])
+        if outcomes[0][0] == "error":
+            retry = record_feedback_tool(self.db, self.workspace_id, item["attempt_id"], "race-c-28", 1,
+                                         {"result": "C", "elapsed_minutes": 28})
+            self.assertEqual(retry["data"]["revision"], 2)
+        (after,) = problem_history_tool(self.db, self.workspace_id, item["problem_id"])["data"]["attempts"]
+        self.assertEqual(after["revision"], after["revisions"][-1]["revision"])
+        self.assertEqual((after["revision"], after["feedback"]),
+                         (2, {"result": "C", "elapsed_minutes": 28, "assistance": "solution"}))
+        self.assertEqual([entry["submission_id"] for entry in after["revisions"]], ["race-d-10", "race-c-28"])
 
     def test_uninitialized_store_differs_from_missing_plan(self) -> None:
         """Return an error for a missing store and leave its directory unchanged.

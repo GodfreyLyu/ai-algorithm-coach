@@ -159,6 +159,32 @@ def create(path: Path) -> sqlite3.Connection:
 
 
 @contextmanager
+def read_snapshot(connection: sqlite3.Connection) -> Iterator[None]:
+    """Run several reads on one consistent SQLite snapshot.
+
+    Inputs: A connection without implicit transactions.
+    Outputs: A read context. It never commits data changes.
+    Logic: Open a deferred transaction, so no writer lock is taken.
+    The first read fixes the snapshot for every later read in the context.
+    Reuse a caller's open transaction instead of nesting one.
+    End an owned snapshot on success or failure. Errors pass through unchanged.
+    Dependencies: SQLite deferred transactions.
+    """
+    if connection.in_transaction:
+        yield
+        return
+    connection.execute("BEGIN")
+    try:
+        yield
+    except BaseException:
+        if connection.in_transaction:
+            connection.execute("ROLLBACK")
+        raise
+    if connection.in_transaction:
+        connection.execute("COMMIT")
+
+
+@contextmanager
 def transaction(connection: sqlite3.Connection) -> Iterator[None]:
     """Inputs: a connection. Outputs: an atomic write context.
 

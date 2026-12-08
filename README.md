@@ -368,7 +368,8 @@ and [feedback meanings](#feedback-meanings).
 
 ## Run the MCP server (preview)
 
-The optional stdio MCP server exposes one tool: `get_or_create_daily_plan`.
+The optional stdio MCP server exposes three tools over the shared Coach:
+`get_or_create_daily_plan`, `get_problem_history`, and `record_feedback`.
 It needs the `mcp` extra. The base install and the Skill stay dependency-free.
 
 ```sh
@@ -381,26 +382,71 @@ python3.12 -m venv .venv
   create a store. An uninitialized directory fails at startup and stays unchanged.
 - The data directory is bound at startup. Tools do not accept paths.
 - stdout carries only the MCP protocol. Logs and startup errors go to stderr.
+- The server saves the `workspace_id` at startup. Every call checks it on the
+  same connection before it reads or writes. If the database was replaced
+  by another workspace, the call returns `workspace_mismatch` and changes nothing.
+  Confirm the data directory, then restart the server.
+- Every tool schema forbids unknown fields.
+
+### `get_or_create_daily_plan`
+
+- Arguments: `training_date` (`YYYY-MM-DD`, optional) and `create_if_missing`
+  (JSON boolean, default `false`).
 - By default the tool only reads. It returns `ready` or `missing`.
   Pass `create_if_missing: true` to publish a missing plan. A date that cannot
   be planned returns `blocked` with the Coach reason.
 - An omitted `training_date` uses today in the workspace timezone.
-- The tool accepts only `training_date` and `create_if_missing`.
-  `create_if_missing` must be a JSON boolean. It defaults to `false`.
-- The server saves the `workspace_id` at startup. Every call checks it on the
-  same connection before it reads or writes a plan. If the database was replaced
-  by another workspace, the call returns `workspace_mismatch` and changes nothing.
-  Confirm the data directory, then restart the server.
+- Each `ready` item carries `attempt_id`, the current `revision`, and a short
+  feedback summary. Feedback never changes plan membership.
 
-The tool reports failures in two layers:
+### `get_problem_history`
+
+- Argument: `problem_id`, such as `leetcode:1`. It only reads.
+- Returns `problem_id`, `title`, and `attempts`. Each attempt has `attempt_id`,
+  `planned_date`, `practice_date`, `language`, the current `revision`, a feedback
+  summary, and every saved revision.
+- Each revision keeps `revision`, `submission_id`, `kind`, `changes`, the full
+  `snapshot`, and its timestamps. A client that lost a receipt can find its write
+  by `submission_id`.
+
+### `record_feedback`
+
+- Arguments: `attempt_id`, `submission_id`, `expected_revision`, `changes`, and
+  `kind` (`progress` by default, or `correction`).
+- `changes` accepts only `result`, `elapsed_minutes`, and `blocked_on`.
+  An omitted field keeps its saved value. An explicit `null` asks to clear it.
+- `progress` cannot undo saved facts. Use `kind: "correction"` to:
+  - clear or reduce a saved `elapsed_minutes`;
+  - clear a completed `result` (`A`, `B`, or `C`), or change it to `D`, `E`, or `F`.
+  A `progress` request that breaks these rules returns `validation_error` and
+  saves no revision.
+- `expected_revision` must equal the current attempt revision.
+- Choose a new `submission_id` for each new report. Retry with the same ID and the
+  same arguments to get the original receipt without a second write.
+- The receipt has `submission_id`, `attempt_id`, `revision`, `status`, `saved_at`,
+  and `state_version`. Results and minutes remain self-reports.
+
+### Results and errors
+
+The tools report failures in two layers:
 
 | Case | Example | Client sees |
 | --- | --- | --- |
-| Request breaks the argument schema | `create_if_missing: "true"`, or an unknown field such as `data_dir` | An MCP tool error: `is_error = true`. Coach is not called. |
-| Coach rejects a schema-valid request | `training_date: "2026-02-30"`, `workspace_mismatch`, `not_initialized` | `{"ok": false, "error": {"code", "message", "details"}}` |
-| Normal result | `ready`, `missing`, or `blocked` | `{"ok": true, "data": {"status": ...}}` |
+| Request breaks the argument schema | `create_if_missing: "true"`, `elapsed_minutes: "28"`, or an unknown field such as `data_dir` | An MCP tool error: `is_error = true`. Coach is not called. |
+| Coach rejects a schema-valid request | See the codes below | `{"ok": false, "error": {"code", "message", "details"}}` |
+| Normal result | A plan, a history, or a receipt | `{"ok": true, "data": {...}}` |
 
-A missing plan is `data.status = "missing"`, not an error.
+Business error codes stay distinct:
+
+- `validation_error`: a value Coach rejects, such as `training_date: "2026-02-30"`,
+  negative minutes, or empty `changes`.
+- `not_found`: an unknown attempt or problem.
+- `revision_conflict`: a new write with a stale `expected_revision`. `details`
+  holds the current revision and feedback. Reload, then retry with a new ID.
+- `idempotency_conflict`: a reused `submission_id` with different content.
+- `workspace_mismatch` and `not_initialized`: the bound store changed or is missing.
+
+A missing or blocked plan is `data.status`, not an error.
 
 ## Set a training scope
 
@@ -565,7 +611,7 @@ See [feedback semantics](docs/feedback-semantics.md).
 ## Test
 
 No third-party test dependency is required.
-The MCP client test is skipped unless the `mcp` extra is installed.
+The MCP stdio client tests are skipped unless the `mcp` extra is installed.
 
 ```sh
 python3.12 -m unittest discover -s tests -v
@@ -597,7 +643,7 @@ and [local UI contract](docs/future-ui.md).
 The optional React TypeScript forms and FastAPI adapter preserve the same attempt
 IDs, feedback revisions, and receipts. The Web panel is local-only. It does not
 include accounts, offline queues, plan generation, or policy editing.
-A preview stdio MCP server exposes the plan tool only.
+A preview stdio MCP server exposes the plan, history, and feedback tools.
 Remote Skill access, cloud authentication, and deployment are not implemented here.
 
 ## Open source boundary

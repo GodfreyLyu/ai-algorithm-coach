@@ -113,22 +113,28 @@ class PracticeRecordsMixin:
         """Inputs: an attempt ID. Outputs: current data and immutable evidence.
 
         Logic: resolve the requested identity once before reading its history.
-        Dependencies: native attempt and feedback readers.
+        Read the current attempt and its revisions in one read snapshot.
+        Dependencies: storage.read_snapshot and native attempt and feedback readers.
         """
-        return self._feedback_history(self._attempt(attempt_id))
+        with storage.read_snapshot(self._db()):
+            return self._feedback_history(self._attempt(attempt_id))
 
     def history_for_problem(self, problem_id: str) -> dict:
         """Inputs: a canonical problem ID. Outputs: its practice and source history.
 
         Logic: keep unbound notes queryable without allocating or completing practice.
-        Dependencies: public catalog metadata, attempts, evidence, and checkpoints.
+        Read every part in one deferred read snapshot. A concurrent commit cannot
+        split the current revision from the revision list.
+        Dependencies: storage.read_snapshot, catalog metadata, attempts, evidence, and checkpoints.
         """
-        row = self._db().execute("SELECT body FROM problems WHERE id = ?", (problem_id,)).fetchone()
-        if row is None:
-            raise CoachError("not_found", "The problem is not in the local catalog.")
-        attempts = [item for item in self._attempts() if item["problem_id"] == problem_id]
-        checkpoints = [{"language": item["language"], "body": storage.decode_object(item["body"], "learning checkpoint")}
-                       for item in self._db().execute("SELECT language, body FROM learning_checkpoints WHERE problem_id = ? ORDER BY language", (problem_id,))]
-        return {"problem_id": problem_id, "problem": storage.decode_object(row[0], "problem metadata"),
-                "attempts": [self._feedback_history(attempt) for attempt in attempts],
-                "evidence": self._history_evidence("problem_id", problem_id), "checkpoints": checkpoints}
+        connection = self._db()
+        with storage.read_snapshot(connection):
+            row = connection.execute("SELECT body FROM problems WHERE id = ?", (problem_id,)).fetchone()
+            if row is None:
+                raise CoachError("not_found", "The problem is not in the local catalog.")
+            attempts = [item for item in self._attempts() if item["problem_id"] == problem_id]
+            checkpoints = [{"language": item["language"], "body": storage.decode_object(item["body"], "learning checkpoint")}
+                           for item in connection.execute("SELECT language, body FROM learning_checkpoints WHERE problem_id = ? ORDER BY language", (problem_id,))]
+            return {"problem_id": problem_id, "problem": storage.decode_object(row[0], "problem metadata"),
+                    "attempts": [self._feedback_history(attempt) for attempt in attempts],
+                    "evidence": self._history_evidence("problem_id", problem_id), "checkpoints": checkpoints}
