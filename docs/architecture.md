@@ -150,8 +150,10 @@ It calls the same application use cases. See [the UI contract](future-ui.md).
 The interactive `start-session` adapter prepares a plan and ensures a local Web
 instance. Process discovery, locking, readiness, and shutdown stay outside Coach.
 Read [runtime setup](web.md) for the identity and standalone bundle boundary.
-A future MCP adapter must also remain thin.
-Neither adapter should contain its own selection rules or learning database.
+The optional stdio MCP adapter in `mcp_server.py` is thin too. It validates input,
+opens one Coach per tool call, and maps results. It imports the `mcp` SDK lazily.
+Each call checks the startup workspace identity on that Coach connection first.
+No adapter should contain its own selection rules or learning database.
 
 Scheduled execution belongs to an operating system or external platform.
 The Skill does not wake itself up. A scheduled deterministic planning command

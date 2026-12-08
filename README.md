@@ -366,6 +366,42 @@ Each topic's rate is the share of those problems with a self-reported A for
 independent AC. See the [Web guide and screenshots](docs/web.md#interface-design)
 and [feedback meanings](#feedback-meanings).
 
+## Run the MCP server (preview)
+
+The optional stdio MCP server exposes one tool: `get_or_create_daily_plan`.
+It needs the `mcp` extra. The base install and the Skill stay dependency-free.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e '.[mcp]'
+.venv/bin/python -m algorithm_coach.mcp_server --data-dir "$HOME/.local/share/algorithm-coach"
+```
+
+- Run `algorithm-coach --data-dir <dir> init` first. The server does not
+  create a store. An uninitialized directory fails at startup and stays unchanged.
+- The data directory is bound at startup. Tools do not accept paths.
+- stdout carries only the MCP protocol. Logs and startup errors go to stderr.
+- By default the tool only reads. It returns `ready` or `missing`.
+  Pass `create_if_missing: true` to publish a missing plan. A date that cannot
+  be planned returns `blocked` with the Coach reason.
+- An omitted `training_date` uses today in the workspace timezone.
+- The tool accepts only `training_date` and `create_if_missing`.
+  `create_if_missing` must be a JSON boolean. It defaults to `false`.
+- The server saves the `workspace_id` at startup. Every call checks it on the
+  same connection before it reads or writes a plan. If the database was replaced
+  by another workspace, the call returns `workspace_mismatch` and changes nothing.
+  Confirm the data directory, then restart the server.
+
+The tool reports failures in two layers:
+
+| Case | Example | Client sees |
+| --- | --- | --- |
+| Request breaks the argument schema | `create_if_missing: "true"`, or an unknown field such as `data_dir` | An MCP tool error: `is_error = true`. Coach is not called. |
+| Coach rejects a schema-valid request | `training_date: "2026-02-30"`, `workspace_mismatch`, `not_initialized` | `{"ok": false, "error": {"code", "message", "details"}}` |
+| Normal result | `ready`, `missing`, or `blocked` | `{"ok": true, "data": {"status": ...}}` |
+
+A missing plan is `data.status = "missing"`, not an error.
+
 ## Set a training scope
 
 Policies can restrict topics, difficulties, or specific problem IDs.
@@ -529,6 +565,7 @@ See [feedback semantics](docs/feedback-semantics.md).
 ## Test
 
 No third-party test dependency is required.
+The MCP client test is skipped unless the `mcp` extra is installed.
 
 ```sh
 python3.12 -m unittest discover -s tests -v
@@ -560,8 +597,8 @@ and [local UI contract](docs/future-ui.md).
 The optional React TypeScript forms and FastAPI adapter preserve the same attempt
 IDs, feedback revisions, and receipts. The Web panel is local-only. It does not
 include accounts, offline queues, plan generation, or policy editing.
-Remote Skill access, a running MCP server, cloud authentication, and deployment
-are not implemented here.
+A preview stdio MCP server exposes the plan tool only.
+Remote Skill access, cloud authentication, and deployment are not implemented here.
 
 ## Open source boundary
 

@@ -58,6 +58,7 @@ logs/
 *.iml
 .DS_Store
 ._*
+.claude
 
 # Frontend dependencies.
 node_modules/

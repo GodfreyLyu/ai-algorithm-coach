@@ -265,6 +265,14 @@ class Coach(ComplexityMixin, PracticeRecordsMixin, PolicyMixin):
         zone = ZoneInfo(self.get_config()["config"]["timezone"])
         return datetime.now(zone).date().isoformat()
 
+    def resolve_training_date(self, training_date: str | None = None) -> str:
+        """Inputs: an optional training date. Outputs: the explicit local date.
+
+        Logic: share the plan date rule with adapters that must report a date.
+        Dependencies: _date, saved configuration, and the system clock.
+        """
+        return self._date(training_date)
+
     def _revision(self, value: object) -> int:
         """Inputs: a revision value. Outputs: a non-negative integer.
 
