@@ -366,6 +366,187 @@ Each topic's rate is the share of those problems with a self-reported A for
 independent AC. See the [Web guide and screenshots](docs/web.md#interface-design)
 and [feedback meanings](#feedback-meanings).
 
+## Run the MCP server (preview)
+
+The optional stdio MCP server exposes three tools over the shared Coach:
+`get_or_create_daily_plan`, `get_problem_history`, and `record_feedback`.
+It needs the `mcp` extra. The base install and the Skill stay dependency-free.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e '.[mcp]'
+.venv/bin/python -m algorithm_coach.mcp_server --data-dir "$HOME/.local/share/algorithm-coach"
+```
+
+- Run `algorithm-coach --data-dir <dir> init` first. The server does not
+  create a store. An uninitialized directory fails at startup and stays unchanged.
+- The data directory is bound at startup. Tools do not accept paths.
+- stdout carries only the MCP protocol. Logs and startup errors go to stderr.
+- The server saves the `workspace_id` at startup. Every call checks it on the
+  same connection before it reads or writes. If the database was replaced
+  by another workspace, the call returns `workspace_mismatch` and changes nothing.
+  Confirm the data directory, then restart the server.
+- Every tool schema forbids unknown fields.
+
+### `get_or_create_daily_plan`
+
+- Arguments: `training_date` (`YYYY-MM-DD`, optional) and `create_if_missing`
+  (JSON boolean, default `false`).
+- By default the tool only reads. It returns `ready` or `missing`.
+  Pass `create_if_missing: true` to publish a missing plan. A date that cannot
+  be planned returns `blocked` with the Coach reason.
+- An omitted `training_date` uses today in the workspace timezone.
+- Each `ready` item carries `attempt_id`, the current `revision`, and a short
+  feedback summary. Feedback never changes plan membership.
+
+### `get_problem_history`
+
+- Argument: `problem_id`, such as `leetcode:1`. It only reads.
+- Returns `problem_id`, `title`, and `attempts`. Each attempt has `attempt_id`,
+  `planned_date`, `practice_date`, `language`, the current `revision`, a feedback
+  summary, and every saved revision.
+- Each revision keeps `revision`, `submission_id`, `kind`, `changes`, the full
+  `snapshot`, and its timestamps. A client that lost a receipt can find its write
+  by `submission_id`.
+
+### `record_feedback`
+
+- Arguments: `attempt_id`, `submission_id`, `expected_revision`, `changes`, and
+  `kind` (`progress` by default, or `correction`).
+- `changes` accepts only `result`, `elapsed_minutes`, and `blocked_on`.
+  An omitted field keeps its saved value. An explicit `null` asks to clear it.
+- `progress` cannot undo saved facts. Use `kind: "correction"` to:
+  - clear or reduce a saved `elapsed_minutes`;
+  - clear a completed `result` (`A`, `B`, or `C`), or change it to `D`, `E`, or `F`.
+  A `progress` request that breaks these rules returns `validation_error` and
+  saves no revision.
+- `expected_revision` must equal the current attempt revision.
+- Choose a new `submission_id` for each new report. Retry with the same ID and the
+  same arguments to get the original receipt without a second write.
+- The receipt has `submission_id`, `attempt_id`, `revision`, `status`, `saved_at`,
+  and `state_version`. Results and minutes remain self-reports.
+
+### Results and errors
+
+The tools report failures in two layers:
+
+| Case | Example | Client sees |
+| --- | --- | --- |
+| Request breaks the argument schema | `create_if_missing: "true"`, `elapsed_minutes: "28"`, or an unknown field such as `data_dir` | An MCP tool error: `is_error = true`. Coach is not called. |
+| Coach rejects a schema-valid request | See the codes below | `{"ok": false, "error": {"code", "message", "details"}}` |
+| Normal result | A plan, a history, or a receipt | `{"ok": true, "data": {...}}` |
+
+Business error codes stay distinct:
+
+- `validation_error`: a value Coach rejects, such as `training_date: "2026-02-30"`,
+  negative minutes, or empty `changes`.
+- `not_found`: an unknown attempt or problem.
+- `revision_conflict`: a new write with a stale `expected_revision`. `details`
+  holds the current revision and feedback. Reload, then retry with a new ID.
+- `idempotency_conflict`: a reused `submission_id` with different content.
+- `workspace_mismatch` and `not_initialized`: the bound store changed or is missing.
+
+A missing or blocked plan is `data.status`, not an error.
+
+### Chat host example (preview)
+
+`examples/coach_mcp/chat.py` is a terminal chat host built on Pydantic AI.
+It starts the stdio server with the current Python and loads the
+[MCP Skill](skills/algorithm-coach-mcp/SKILL.md) as its instructions.
+It needs the `mcp-demo` extra and a model name from `--model` or `ALGORITHM_COACH_MODEL`.
+The extra includes the Anthropic provider, so `anthropic:<model-id>` works as is.
+That provider reads its key from the `ANTHROPIC_API_KEY` environment variable.
+Other Pydantic AI providers need their own `pydantic-ai-slim` extra.
+`--model anthropic:<model-id>` overrides `ALGORITHM_COACH_MODEL`.
+The steps below run it against a new synthetic workspace.
+
+- Model credentials stay in the host. The server child gets only `PYTHONPATH`
+  and the MCP SDK's safe base environment.
+- Messages stay in host memory. The host hides `submission_id` from the model.
+  It creates the ID before sending and reuses it for the same write in one turn.
+- If a receipt is lost or `record_feedback` returns `storage_error`, the host
+  checks history by that ID. Without a match it reports the result as unconfirmed.
+  It does not resend.
+- Feedback calls run one at a time, even when one model response holds several.
+- After `revision_conflict`, the host re-reads the record and blocks more writes
+  to that attempt in the same turn. It never raises `expected_revision` itself.
+- The host rejects a non-integer `expected_revision`, such as `0.0`, before it
+  creates an ID or sends anything. The model can fix it in the same turn.
+
+#### Run the synthetic demo
+
+The demo shows one unfinished attempt that continues into today and gets new
+feedback. Every command uses the same `DEMO_DIR`. It is a new temporary
+directory, so the demo never touches an existing training database.
+Run the commands from the repository root in one shell.
+
+```sh
+DEMO_ROOT="$(mktemp -d)"
+DEMO_DIR="$DEMO_ROOT/workspace"
+python3.12 -m venv "$DEMO_ROOT/venv"
+"$DEMO_ROOT/venv/bin/python" -m pip install -e '.[mcp-demo]'
+"$DEMO_ROOT/venv/bin/python" examples/coach_mcp/seed_demo.py --data-dir "$DEMO_DIR"
+```
+
+`seed_demo.py` uses the Coach API only. It initializes the workspace with
+`Asia/Tokyo` and one daily item. It publishes yesterday's plan in that timezone
+and saves a synthetic `D` with 12 minutes for its attempt. Its JSON output shows
+`today.training_date` with `plan_status: "missing"`, and yesterday's
+`training_date`, `problem_id`, `attempt_id`, `submission_id`, and `revision` (1).
+Today's plan stays missing, so the chat host must create it.
+The seed refuses a directory that already has `coach.sqlite3`, or one inside
+this repository. It exits with code 2 and changes nothing.
+Finish the demo on the same local day in Tokyo. Otherwise yesterday shifts.
+
+Start the chat host with an Anthropic model. Set the key in your own shell only.
+
+```sh
+export ANTHROPIC_API_KEY='<your-api-key>'
+export ALGORITHM_COACH_MODEL='anthropic:<model-id>'
+"$DEMO_ROOT/venv/bin/python" examples/coach_mcp/chat.py --data-dir "$DEMO_DIR"
+```
+
+Type these turns at the `you>` prompt:
+
+1. `今天只有 30 分钟，先继续昨天没做完的`
+   The host trace should show a plan read that returns `missing`, then one
+   call with `create_if_missing: true` that returns `created=True`. Today's
+   plan item must have the seed's `attempt_id` and `revision=1`.
+   Copy its `problem_id` from the trace.
+2. `刚才那题记成 C，累计用时 28 分钟`
+   The trace should show `record_feedback [applied]` with the same
+   `attempt_id`, `revision=2`, and a new `submission_id`. Note both values.
+3. `exit`
+   The host closes its MCP server.
+
+Then read the history through a new MCP server process. No model is involved.
+
+```sh
+PROBLEM_ID='<problem_id from the chat trace>'
+"$DEMO_ROOT/venv/bin/python" examples/coach_mcp/read_history.py --data-dir "$DEMO_DIR" --problem-id "$PROBLEM_ID"
+```
+
+Check the output against the chat trace:
+
+- It has one attempt with the seed's `attempt_id` and current `revision` 2.
+- Revision 1 is the seed's `D` with 12 minutes and the seed `submission_id`.
+- Revision 2 is `C` with `elapsed_minutes` 28. Its `submission_id` and
+  `revision` match the chat receipt. That `submission_id` appears only once.
+
+`read_history.py` needs only the `mcp` extra. It runs without model credentials:
+
+```sh
+python3.12 -m venv "$DEMO_ROOT/venv-mcp"
+"$DEMO_ROOT/venv-mcp/bin/python" -m pip install -e '.[mcp]'
+"$DEMO_ROOT/venv-mcp/bin/python" examples/coach_mcp/read_history.py --data-dir "$DEMO_DIR" --problem-id "$PROBLEM_ID"
+```
+
+It prints only the JSON result on stdout. Add `--snapshots` to include each
+full feedback snapshot. Diagnostics go to stderr as JSON. Exit code 2 is a
+client or server startup failure, such as an uninitialized directory. Exit
+code 3 is an MCP tool error. Exit code 4 is a Coach result with `ok: false`,
+such as an unknown `problem_id`. Remove `$DEMO_ROOT` when you are done.
+
 ## Set a training scope
 
 Policies can restrict topics, difficulties, or specific problem IDs.
@@ -529,6 +710,10 @@ See [feedback semantics](docs/feedback-semantics.md).
 ## Test
 
 No third-party test dependency is required.
+The MCP stdio client tests are skipped unless the `mcp` extra is installed.
+The chat host tests also need the `mcp-demo` extra. They use scripted models only.
+The demo tests run the seed guard with the base runtime. With the extras, they
+also run the scripted README demo and read it back through `read_history.py`.
 
 ```sh
 python3.12 -m unittest discover -s tests -v
@@ -560,8 +745,8 @@ and [local UI contract](docs/future-ui.md).
 The optional React TypeScript forms and FastAPI adapter preserve the same attempt
 IDs, feedback revisions, and receipts. The Web panel is local-only. It does not
 include accounts, offline queues, plan generation, or policy editing.
-Remote Skill access, a running MCP server, cloud authentication, and deployment
-are not implemented here.
+A preview stdio MCP server exposes the plan, history, and feedback tools.
+Remote Skill access, cloud authentication, and deployment are not implemented here.
 
 ## Open source boundary
 
