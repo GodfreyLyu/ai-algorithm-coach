@@ -288,7 +288,7 @@ ALGORITHM_COACH_DATA_DIR="/path/to/private/coach-data"
 
 This triggers at 08:00 in the scheduler's timezone. To prepare the plan and start
 the panel on that schedule, complete the Web setup below, set `COACH_PYTHON` to
-the absolute path to `.venv-web/bin/python`, and change `plan` to `start-session`.
+the absolute path to `.venv/bin/python`, and change `plan` to `start-session`.
 Read the session URL and status from `last-scheduled-run.log`.
 
 ## Run the local Web panel
@@ -300,8 +300,8 @@ root. Use a browser on the same computer as the service. Managed startup is
 available on macOS and Linux.
 
 ```sh
-python3.12 -m venv .venv-web
-.venv-web/bin/python -m pip install -r requirements-web.txt
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements-web.txt
 npm ci --prefix web
 npm run build --prefix web
 ```
@@ -312,7 +312,7 @@ and use absolute paths to the Web interpreter and built UI in this checkout.
 ```toml
 # File purpose: Point an installed Skill to the local Web environment and assets.
 [web]
-python = "/path/to/ai-algorithm-coach/.venv-web/bin/python"
+python = "/path/to/ai-algorithm-coach/.venv/bin/python"
 static_dir = "/path/to/ai-algorithm-coach/web/dist"
 ```
 
@@ -324,7 +324,7 @@ In chat, ask the Skill to start today's training and include the feedback link.
 To start from the checkout, use the same private data directory as the Skill.
 
 ```sh
-.venv-web/bin/python skills/algorithm-coach/scripts/coach.py start-session
+.venv/bin/python skills/algorithm-coach/scripts/coach.py start-session
 ```
 
 `start-session` saves or reuses the plan and starts or reuses its Web service.
@@ -344,7 +344,7 @@ it is ready. To serve the panel without preparing a plan, run the foreground
 server below. Open the URL shown in the terminal. Stop the server with Ctrl+C.
 
 ```sh
-.venv-web/bin/python scripts/serve_web.py --data-dir "$ALGORITHM_COACH_DATA_DIR"
+.venv/bin/python scripts/serve_web.py --data-dir "$ALGORITHM_COACH_DATA_DIR"
 ```
 
 ### Use the Web panel
@@ -372,8 +372,10 @@ The optional stdio MCP server exposes three tools over the shared Coach:
 `get_or_create_daily_plan`, `get_problem_history`, and `record_feedback`.
 It needs the `mcp` extra. The base install and the Skill stay dependency-free.
 
+Use the same `.venv` as the Web panel. Add the extra if it is missing.
+
 ```sh
-python3.12 -m venv .venv
+python3.12 -m venv .venv  # Skip this line if .venv exists.
 .venv/bin/python -m pip install -e '.[mcp]'
 .venv/bin/python -m algorithm_coach.mcp_server --data-dir "$HOME/.local/share/algorithm-coach"
 ```
