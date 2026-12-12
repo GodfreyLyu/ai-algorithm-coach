@@ -328,7 +328,7 @@ def _settings(data_dir: Path, python: str | None, static_dir: Path | None, prefe
     root = Path(__file__).resolve().parents[3]
     chosen_python = python or os.environ.get("ALGORITHM_COACH_WEB_PYTHON") or settings.get("python")
     if chosen_python is None:
-        local_python = root / ".venv-web" / "bin" / "python"
+        local_python = root / ".venv" / "bin" / "python"
         chosen_python = str(local_python) if local_python.is_file() else sys.executable
     if not isinstance(chosen_python, str) or not chosen_python:
         raise CoachError("web_config_invalid", "Configure one Python executable.")

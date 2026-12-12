@@ -18,8 +18,8 @@ Use Python 3.12 or newer and Node.js 24. Run from the repository root.
 The Web packages are optional. The standard-library Skill still works without them.
 
 ```sh
-python3.12 -m venv .venv-web
-.venv-web/bin/python -m pip install -r requirements-web.txt
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements-web.txt
 npm ci --prefix web
 npm run build --prefix web
 ```
@@ -55,7 +55,7 @@ host configuration unless the user asks. Keep real paths out of shared examples.
 Start a training session:
 
 ```sh
-.venv-web/bin/python skills/algorithm-coach/scripts/coach.py --data-dir "$ALGORITHM_COACH_DATA_DIR" start-session
+.venv/bin/python skills/algorithm-coach/scripts/coach.py --data-dir "$ALGORITHM_COACH_DATA_DIR" start-session
 ```
 
 Read `data.plan` for the assignment and `data.web` for the feedback panel.
@@ -81,7 +81,7 @@ feedback link, browser code, public status result, or diagnostic log.
 The manual foreground entry remains available for diagnosis:
 
 ```sh
-.venv-web/bin/python scripts/serve_web.py --data-dir "$ALGORITHM_COACH_DATA_DIR"
+.venv/bin/python scripts/serve_web.py --data-dir "$ALGORITHM_COACH_DATA_DIR"
 ```
 
 This foreground server is not a managed instance. Use its terminal to stop it.
@@ -323,7 +323,7 @@ filesystem paths, credentials, SQL, or a generic command execution endpoint.
 ## Verify
 
 ```sh
-.venv-web/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m unittest discover -s tests -v
 python3.12 -S -m unittest discover -s tests -v
 npm run typecheck --prefix web
 npm run build --prefix web
