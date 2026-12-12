@@ -457,15 +457,8 @@ It needs the `mcp-demo` extra and a model name from `--model` or `ALGORITHM_COAC
 The extra includes the Anthropic provider, so `anthropic:<model-id>` works as is.
 That provider reads its key from the `ANTHROPIC_API_KEY` environment variable.
 Other Pydantic AI providers need their own `pydantic-ai-slim` extra.
-
-```sh
-.venv/bin/python -m pip install -e '.[mcp-demo]'
-export ANTHROPIC_API_KEY=...   # Set in your shell. Never commit it.
-export ALGORITHM_COACH_MODEL='anthropic:<model-id>'
-.venv/bin/python examples/coach_mcp/chat.py --data-dir "$HOME/.local/share/algorithm-coach"
-```
-
 `--model anthropic:<model-id>` overrides `ALGORITHM_COACH_MODEL`.
+The steps below run it against a new synthetic workspace.
 
 - Model credentials stay in the host. The server child gets only `PYTHONPATH`
   and the MCP SDK's safe base environment.
@@ -479,6 +472,80 @@ export ALGORITHM_COACH_MODEL='anthropic:<model-id>'
   to that attempt in the same turn. It never raises `expected_revision` itself.
 - The host rejects a non-integer `expected_revision`, such as `0.0`, before it
   creates an ID or sends anything. The model can fix it in the same turn.
+
+#### Run the synthetic demo
+
+The demo shows one unfinished attempt that continues into today and gets new
+feedback. Every command uses the same `DEMO_DIR`. It is a new temporary
+directory, so the demo never touches an existing training database.
+Run the commands from the repository root in one shell.
+
+```sh
+DEMO_ROOT="$(mktemp -d)"
+DEMO_DIR="$DEMO_ROOT/workspace"
+python3.12 -m venv "$DEMO_ROOT/venv"
+"$DEMO_ROOT/venv/bin/python" -m pip install -e '.[mcp-demo]'
+"$DEMO_ROOT/venv/bin/python" examples/coach_mcp/seed_demo.py --data-dir "$DEMO_DIR"
+```
+
+`seed_demo.py` uses the Coach API only. It initializes the workspace with
+`Asia/Tokyo` and one daily item. It publishes yesterday's plan in that timezone
+and saves a synthetic `D` with 12 minutes for its attempt. Its JSON output shows
+`today.training_date` with `plan_status: "missing"`, and yesterday's
+`training_date`, `problem_id`, `attempt_id`, `submission_id`, and `revision` (1).
+Today's plan stays missing, so the chat host must create it.
+The seed refuses a directory that already has `coach.sqlite3`, or one inside
+this repository. It exits with code 2 and changes nothing.
+Finish the demo on the same local day in Tokyo. Otherwise yesterday shifts.
+
+Start the chat host with an Anthropic model. Set the key in your own shell only.
+
+```sh
+export ANTHROPIC_API_KEY='<your-api-key>'
+export ALGORITHM_COACH_MODEL='anthropic:<model-id>'
+"$DEMO_ROOT/venv/bin/python" examples/coach_mcp/chat.py --data-dir "$DEMO_DIR"
+```
+
+Type these turns at the `you>` prompt:
+
+1. `今天只有 30 分钟，先继续昨天没做完的`
+   The host trace should show a plan read that returns `missing`, then one
+   call with `create_if_missing: true` that returns `created=True`. Today's
+   plan item must have the seed's `attempt_id` and `revision=1`.
+   Copy its `problem_id` from the trace.
+2. `刚才那题记成 C，累计用时 28 分钟`
+   The trace should show `record_feedback [applied]` with the same
+   `attempt_id`, `revision=2`, and a new `submission_id`. Note both values.
+3. `exit`
+   The host closes its MCP server.
+
+Then read the history through a new MCP server process. No model is involved.
+
+```sh
+PROBLEM_ID='<problem_id from the chat trace>'
+"$DEMO_ROOT/venv/bin/python" examples/coach_mcp/read_history.py --data-dir "$DEMO_DIR" --problem-id "$PROBLEM_ID"
+```
+
+Check the output against the chat trace:
+
+- It has one attempt with the seed's `attempt_id` and current `revision` 2.
+- Revision 1 is the seed's `D` with 12 minutes and the seed `submission_id`.
+- Revision 2 is `C` with `elapsed_minutes` 28. Its `submission_id` and
+  `revision` match the chat receipt. That `submission_id` appears only once.
+
+`read_history.py` needs only the `mcp` extra. It runs without model credentials:
+
+```sh
+python3.12 -m venv "$DEMO_ROOT/venv-mcp"
+"$DEMO_ROOT/venv-mcp/bin/python" -m pip install -e '.[mcp]'
+"$DEMO_ROOT/venv-mcp/bin/python" examples/coach_mcp/read_history.py --data-dir "$DEMO_DIR" --problem-id "$PROBLEM_ID"
+```
+
+It prints only the JSON result on stdout. Add `--snapshots` to include each
+full feedback snapshot. Diagnostics go to stderr as JSON. Exit code 2 is a
+client or server startup failure, such as an uninitialized directory. Exit
+code 3 is an MCP tool error. Exit code 4 is a Coach result with `ok: false`,
+such as an unknown `problem_id`. Remove `$DEMO_ROOT` when you are done.
 
 ## Set a training scope
 
@@ -645,6 +712,8 @@ See [feedback semantics](docs/feedback-semantics.md).
 No third-party test dependency is required.
 The MCP stdio client tests are skipped unless the `mcp` extra is installed.
 The chat host tests also need the `mcp-demo` extra. They use scripted models only.
+The demo tests run the seed guard with the base runtime. With the extras, they
+also run the scripted README demo and read it back through `read_history.py`.
 
 ```sh
 python3.12 -m unittest discover -s tests -v
