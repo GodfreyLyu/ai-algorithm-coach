@@ -277,13 +277,15 @@ def merge_feedback(previous: dict | None, changes: dict, kind: str = "progress")
         not isinstance(assistance, str) or assistance not in {"none", "hint", "solution"}
     ):
         _fail("assistance must be none, hint, solution, or null.")
-    hint_assistance = {"none": "none", "minor": "hint", "key": "hint", "solution": "solution"}.get(snapshot["hint_level"])
+    hint_map: dict[str | None, str] = {"none": "none", "minor": "hint", "key": "hint", "solution": "solution"}
+    hint_assistance = hint_map.get(snapshot["hint_level"])
     if hint_assistance is not None:
         if assistance is None:
             snapshot["assistance"] = assistance = hint_assistance
         elif assistance != hint_assistance:
             _fail("The hint level conflicts with reported assistance.")
-    required_assistance = {"A": "none", "B": "hint", "C": "solution"}.get(result)
+    result_map: dict[str | None, str] = {"A": "none", "B": "hint", "C": "solution"}
+    required_assistance = result_map.get(result)
     if required_assistance is not None:
         if "result" in changes and "assistance" not in changes:
             rank = {None: 0, "none": 0, "hint": 1, "solution": 2}

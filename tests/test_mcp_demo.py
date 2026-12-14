@@ -82,6 +82,8 @@ def _load_seed() -> Any:
     Dependencies: importlib.util.
     """
     spec = importlib.util.spec_from_file_location("coach_mcp_seed_demo", SEED_SCRIPT)
+    if spec is None or spec.loader is None:
+        raise ImportError("Cannot load the example script.")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -122,6 +124,8 @@ def _load_history_client() -> Any:
     Dependencies: importlib.util.
     """
     spec = importlib.util.spec_from_file_location("coach_mcp_read_history", HISTORY_SCRIPT)
+    if spec is None or spec.loader is None:
+        raise ImportError("Cannot load the example script.")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

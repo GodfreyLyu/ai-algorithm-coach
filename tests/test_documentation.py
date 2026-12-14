@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "checks"))
 
-from check_docs import check
+from check_docs import check  # pyright: ignore[reportMissingImports]
 
 
 class DocumentationTests(unittest.TestCase):
@@ -112,7 +112,8 @@ class DocumentationTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         section = readme.split("## Quick start\n", 1)[1]
         block = re.search(r"```sh\n(.*?)\n```", section, re.DOTALL)
-        self.assertIsNotNone(block)
+        if block is None:
+            self.fail("The quick start needs a shell block.")
         with tempfile.TemporaryDirectory() as temp:
             results = []
             for line in block[1].splitlines():

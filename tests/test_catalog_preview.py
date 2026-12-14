@@ -182,7 +182,7 @@ class CatalogPreviewTests(unittest.TestCase):
         for invalid in ("", "A" * 64, "a" * 63, 12, True):
             with self.subTest(guard=invalid):
                 with self.assertRaises(CoachError) as malformed:
-                    self.coach.import_catalog([metadata()], "synthetic-bad-guard", expected_hash=invalid)
+                    self.coach.import_catalog([metadata()], "synthetic-bad-guard", expected_hash=invalid)  # pyright: ignore[reportArgumentType]
                 self.assertEqual(malformed.exception.code, "validation_error")
         self.assertEqual(list(self.coach._db().iterdump()), before)
 

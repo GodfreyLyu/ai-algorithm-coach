@@ -4,6 +4,7 @@ from collections import defaultdict
 from copy import deepcopy
 from datetime import date, timedelta
 import math
+from typing import cast
 
 from ..errors import CoachError
 from .policies import filter_catalog, validate_plan_candidates
@@ -113,7 +114,7 @@ def validate_score(value: object) -> list[float] | None:
 
 
 
-def validate_training_context(context: dict) -> dict:
+def validate_training_context(context: object) -> dict:
     """Validate host research without converting it to practice evidence.
 
     Inputs: A structured context object for a catalog problem or saved plan item.
@@ -154,7 +155,8 @@ def _day(attempt: dict) -> str:
     Logic: Use practice time before administrative recommendation time.
     Dependencies: Stored attempt fields.
     """
-    return attempt.get("practice_date") or attempt.get("planned_date") or attempt.get("created_on")
+    # Stored attempts always carry planned_date, so one of these is set.
+    return cast(str, attempt.get("practice_date") or attempt.get("planned_date") or attempt.get("created_on"))
 
 
 def _assessment(attempt: dict) -> dict:
@@ -274,11 +276,12 @@ def _problem_state(records: list[dict], checkpoint: dict | None) -> dict:
     checkpoint_state = deepcopy(checkpoint["state"]) if checkpoint else {}
     covered = checkpoint["feedback_revisions"] if checkpoint else {}
     previous = checkpoint["outcomes"] if checkpoint else {}
+    versions = checkpoint.get("assessment_versions", {}) if checkpoint else {}
     version_changes = [item for item in records if
                (item["id"] not in covered and item.get("revision", 0) > 0) or
                (item["id"] in covered and
                 (item.get("revision", 0) != covered[item["id"]] or
-                 assessment_version(item) != checkpoint["assessment_versions"][item["id"]]))]
+                 assessment_version(item) != versions[item["id"]]))]
     changed = [item for item in version_changes if current[item["id"]] != previous.get(item["id"])]
     if checkpoint and not changed:
         return {**checkpoint_state, "evidence_coverage": checkpoint["evidence_coverage"]}
@@ -387,9 +390,9 @@ def derive_profile_state(attempts: list[dict], config: dict, catalog: list[dict]
     for (problem_id, language), records in sorted(groups.items()):
         records = sorted(records, key=lambda item: (_day(item), item.get("occurred_at") or "", item["id"]))
         checkpoint = next((item["learning_checkpoint"] for item in records if "learning_checkpoint" in item), None)
-        if checkpoint is not None and checkpoint["rule_version"] != PROFILE:
+        if checkpoint is not None and checkpoint.get("rule_version") != PROFILE:
             raise CoachError("checkpoint_rule_mismatch", "The learning checkpoint uses another rule version.",
-                             {"expected": PROFILE, "actual": checkpoint["rule_version"]})
+                             {"expected": PROFILE, "actual": checkpoint.get("rule_version")})
         state = _problem_state(records, checkpoint)
         problems.append(state)
         for tag in by_id.get(problem_id, {}).get("tags", []):

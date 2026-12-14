@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timedelta, timezone
 import re
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from ..core.catalog_validation import CATALOG_METADATA_FIELDS, validate_catalog
@@ -9,6 +10,11 @@ from ..errors import CoachError
 from ..core.policies import default_policy, eligibility, filter_catalog, policy_active, validate_plan_candidates, validate_policy
 from ..core.rules import MIX_CATEGORIES, MIX_CONTINUATION, select_candidates, select_with_diagnostics, validate_config
 from . import storage
+
+if TYPE_CHECKING:
+    from .host import CoachHost
+else:
+    CoachHost = object
 
 
 def _now() -> str:
@@ -31,7 +37,7 @@ def _text(value: object, label: str) -> str:
     return value
 
 
-class PolicyMixin:
+class PolicyMixin(CoachHost):
     """Add policy use cases to the shared local Coach service."""
 
     def _seed_policy(self) -> None:

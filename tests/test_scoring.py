@@ -387,7 +387,7 @@ class TopicScoreServiceTests(unittest.TestCase):
         for language in ("", " ", True, 123):
             with self.subTest(language=language):
                 with self.assertRaises(CoachError) as caught:
-                    self.coach.get_topic_scores(language)
+                    self.coach.get_topic_scores(language)  # pyright: ignore[reportArgumentType]
                 self.assertEqual(caught.exception.code, "validation_error")
                 self.assertFalse(self.coach._db().in_transaction)
         self.assertEqual(self.coach.get_config()["config"]["language"], "Java")

@@ -385,7 +385,8 @@ class RuntimeProcessTests(unittest.TestCase):
         try:
             self.assertEqual(web_runtime.web_status(self.data)["status"], "unavailable")
             actual = web_runtime._request(description["port"], "/v1/runtime", 2)
-            self.assertIsNotNone(actual)
+            if actual is None:
+                self.fail("The runtime did not answer.")
             self.assertIs(actual["database_ready"], False)
             self.assertEqual(actual["store_id"], first["store_id"])
             self.assertEqual(web_runtime.stop_web(self.data)["status"], "stopped")

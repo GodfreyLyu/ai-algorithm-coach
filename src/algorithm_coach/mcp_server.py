@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 import sqlite3
 import sys
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 from . import __version__
 from .errors import CoachError
@@ -254,7 +254,9 @@ def record_feedback_tool(db_path: Path, workspace_id: str, attempt_id: object, s
         Logic: A replay returns the original receipt without a new revision.
         Dependencies: Coach.submit_feedback and RECEIPT_FIELDS.
         """
-        receipt = coach.submit_feedback(attempt_id, submission_id, expected_revision, changes, kind)
+        # Coach validates these values. The casts only satisfy static checks.
+        receipt = coach.submit_feedback(cast(str, attempt_id), cast(str, submission_id),
+                                        cast(int, expected_revision), changes, cast(str, kind))
         return {key: receipt[key] for key in RECEIPT_FIELDS}
 
     return _run_with_coach(db_path, workspace_id, FEEDBACK_TOOL, action)
@@ -402,22 +404,22 @@ def build_server(db_path: Path, workspace_id: str) -> Any:
             "Return the daily training plan for a date. Status is ready, missing, or blocked. "
             "By default this only reads. Set create_if_missing to true to publish a missing plan. "
             "An omitted date uses today in the workspace timezone."),
-            ToolAnnotations(readOnlyHint=False, destructiveHint=False,
-                            idempotentHint=True, openWorldHint=False)),
+            ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                            idempotent_hint=True, open_world_hint=False)),
         _strict_tool(Tool, ConfigDict, get_problem_history, HISTORY_TOOL, (
             "Return every practice attempt of one problem with its feedback revisions. "
             "Each revision keeps its submission_id, so a client can confirm a write "
             "whose receipt was lost."),
-            ToolAnnotations(readOnlyHint=True, destructiveHint=False,
-                            idempotentHint=True, openWorldHint=False)),
+            ToolAnnotations(read_only_hint=True, destructive_hint=False,
+                            idempotent_hint=True, open_world_hint=False)),
         _strict_tool(Tool, ConfigDict, record_feedback, FEEDBACK_TOOL, (
             "Save self-reported feedback for one attempt. expected_revision must match the "
             "current revision. Retrying with the same submission_id and content returns "
             "the original receipt without a second write. Omitted change fields keep their "
             "saved value. Null asks to clear a field. Use kind=correction to clear saved "
             "elapsed_minutes or to clear or un-complete a completed result."),
-            ToolAnnotations(readOnlyHint=False, destructiveHint=False,
-                            idempotentHint=True, openWorldHint=False)),
+            ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                            idempotent_hint=True, open_world_hint=False)),
     ]
     return MCPServer(
         name=SERVER_NAME, version=__version__, tools=tools,

@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from typing import cast
 
 from .policies import filter_catalog, validate_plan_candidates
 
@@ -303,7 +304,8 @@ def _profile_pools(catalog: list[dict], attempts: list[dict], settings: dict, tr
             pools.reject("new", "weekly_framework_repeat")
             continue
         identity = "new" if category == "new" else "retest"
-        source = problem_state.get("review_source_attempt_id") if identity == "retest" else None
+        # A retest is due, so its problem state exists.
+        source = cast(dict, problem_state).get("review_source_attempt_id") if identity == "retest" else None
         candidate = {"problem_id": problem_id, "attempt_id": None, "reason": "retest" if identity == "retest" else "interview_value", "review_source_attempt_id": source, "training_identity": identity, "primary_framework": frame, "timebox": timebox(identity), "score": details.get("score"), "targeted_gap": details.get("targeted_gap"), "source_verification": details.get("source_verification"), "source_checks": details.get("source_checks"), "source_verified": details.get("source_verified", True), "transfer_from": None, "transfer_change": None, "weekly_repeat_justification": details.get("weekly_repeat_justification"), "sixth_justification": details.get("sixth_justification")}
         priority = (int(repeated),) + _score_key(details, problem, problem_state, due if is_due else None, today)
         ranked.append((priority, category, candidate, frame, bool(details.get("sixth_justification"))))

@@ -26,7 +26,7 @@ def _mix(*pairs: tuple[str, int], continuation: str | None = None) -> dict:
     Logic: Keep slot order as given because order is fill priority.
     Dependencies: None.
     """
-    mix = {"slots": [{"category": category, "count": count} for category, count in pairs]}
+    mix: dict[str, object] = {"slots": [{"category": category, "count": count} for category, count in pairs]}
     if continuation is not None:
         mix["continuation"] = continuation
     return mix
