@@ -394,7 +394,25 @@ class InterviewProfileTests(unittest.TestCase):
         self.assertEqual(feedback["assistance"], "hint")
         self.assertIsNone(feedback["can_explain_complexity"])
         self.assertEqual(timebox("retest")["max"], 15)
-        self.assertEqual(primary_framework({"tags": []}, context={"framework": "二分答案的可行性判断"}), "binary-search")
+
+    def test_english_and_legacy_framework_labels_match(self) -> None:
+        """Resolve equivalent labels to the same framework for conflict checks.
+
+        Inputs: English descriptions and labels from existing workspaces.
+        Outputs: The same framework ID for each equivalent label.
+        Logic: Check descriptions, common separators, and saved aliases without tag hints.
+        Dependencies: primary_framework.
+        """
+        cases = (
+            ("Feasibility check for binary search on the answer", "binary-search"),
+            ("binary_search", "binary-search"),
+            ("binary-search", "binary-search"),
+            ("\u4e8c\u5206\u7b54\u6848\u7684\u53ef\u884c\u6027\u5224\u65ad", "binary-search"),
+            ("binary search tree", "tree"),
+        )
+        for label, expected in cases:
+            with self.subTest(label=label):
+                self.assertEqual(primary_framework({"tags": []}, context={"framework": label}), expected)
 
 
 if __name__ == "__main__":

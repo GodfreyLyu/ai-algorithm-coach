@@ -26,8 +26,8 @@ MCP_AVAILABLE = importlib.util.find_spec("mcp") is not None
 DEMO = ROOT / "examples" / "coach_mcp"
 SEED_SCRIPT = DEMO / "seed_demo.py"
 HISTORY_SCRIPT = DEMO / "read_history.py"
-TURN_CONTINUE = "今天只有 30 分钟，先继续昨天没做完的"
-TURN_FEEDBACK = "刚才那题记成 C，累计用时 28 分钟"
+TURN_CONTINUE = "I only have 30 minutes today. Let's start with the problem I didn't finish yesterday."
+TURN_FEEDBACK = "Record a C for that problem. I spent 28 minutes on it in total."
 
 
 def _run_script(script: Path, *args: str) -> subprocess.CompletedProcess:
