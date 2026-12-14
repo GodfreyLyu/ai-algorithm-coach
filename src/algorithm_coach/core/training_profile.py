@@ -60,33 +60,34 @@ def primary_framework(problem: dict, attempt: dict | None = None, context: dict 
     """
     details = {**attempt_context(attempt), **(problem.get("training_context") or {}), **(context or {})}
     label = details.get("primary_framework") or details.get("framework")
+    # Each group starts with its English ID. Keep aliases from existing workspaces.
     aliases = (
-        (("单调栈", "monotonic-stack"), "monotonic-stack"),
-        (("单调队列", "monotonic-queue"), "monotonic-queue"),
-        (("前缀", "prefix-sum"), "prefix-sum"),
-        (("差分", "difference-array"), "difference-array"),
-        (("滑动", "sliding-window"), "sliding-window"),
-        (("双指针", "two-pointers"), "two-pointers"),
-        (("二分", "binary-search"), "binary-search"),
-        (("链表", "linked-list"), "linked-list"),
-        (("拓扑", "topological"), "topological-sort"),
-        (("并查集", "union-find"), "union-find"),
-        (("回溯", "backtracking"), "backtracking"),
-        (("动态规划", "dynamic-programming"), "dynamic-programming"),
-        (("贪心", "greedy"), "greedy"),
-        (("区间", "interval"), "interval"),
-        (("堆", "heap"), "heap"),
-        (("矩阵", "matrix"), "matrix"),
+        ("monotonic-stack", "\u5355\u8c03\u6808"),
+        ("monotonic-queue", "\u5355\u8c03\u961f\u5217"),
+        ("prefix-sum", "\u524d\u7f00"),
+        ("difference-array", "\u5dee\u5206"),
+        ("sliding-window", "\u6ed1\u52a8"),
+        ("two-pointers", "\u53cc\u6307\u9488"),
+        ("binary-search", "\u4e8c\u5206"),
+        ("linked-list", "\u94fe\u8868"),
+        ("topological-sort", "topological", "\u62d3\u6251"),
+        ("union-find", "\u5e76\u67e5\u96c6"),
+        ("backtracking", "\u56de\u6eaf"),
+        ("dynamic-programming", "\u52a8\u6001\u89c4\u5212"),
+        ("greedy", "\u8d2a\u5fc3"),
+        ("interval", "\u533a\u95f4"),
+        ("heap", "\u5806"),
+        ("matrix", "\u77e9\u9635"),
+        ("tree", "bst", "\u4e8c\u53c9\u6811"),
+        ("graph", "\u56fe"),
     )
     if isinstance(label, str) and label.strip():
         normalized = label.strip().lower().replace("_", "-")
-        for needles, canonical in aliases:
-            if any(needle in normalized for needle in needles):
-                return canonical
-        if "二叉树" in normalized or "tree" in normalized or "bst" in normalized:
-            return "tree"
-        if "图" in normalized or "graph" in normalized:
-            return "graph"
+        # Match existing labels first so "binary search tree" still resolves to "tree".
+        for variant in (normalized, normalized.replace(" ", "-")):
+            for names in aliases:
+                if any(name in variant for name in names):
+                    return names[0]
         return normalized
     tags = problem.get("tags") or []
     for tag in ("monotonic-stack", "sliding-window", "prefix-sum", "binary-search", "linked-list", "heap", "backtracking", "dynamic-programming", "greedy", "tree", "graph", "two-pointers", "stack", "hash-table", "matrix"):

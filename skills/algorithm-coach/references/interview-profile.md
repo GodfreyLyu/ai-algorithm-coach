@@ -83,8 +83,8 @@ URL when `web.status` is `ready`. Report a service failure while retaining the
 saved plan. The Skill cannot wake itself. An external scheduler needs a host
 model session, tool execution, access to the store, and local networking.
 
-Use compact Chinese output, normally about 800 Chinese characters excluding
-links. Include the local date, base/supplement count, continuation and new count,
+Use concise English by default. Aim for about 800 characters excluding links.
+Include the local date, base/supplement count, continuation and new count,
 real total budget, one shared closed-book reminder, ordered problem links with
 difficulty, identity and timebox, folded non-spoiler hints, and the local feedback
 link. Keep full research, scores and history in records unless requested. Do not

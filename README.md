@@ -8,15 +8,17 @@ The Skill handles the conversation. Python handles the rules. SQLite stores the 
 The local Skill loop needs no database server, model API key, or web service.
 The optional local panel uses React with TypeScript and FastAPI. It displays saved
 plans, records feedback in the same database, and shows topic completion rates.
+An optional stdio MCP server gives chat hosts access to plans, history, and feedback.
 
 [Quick start](#quick-start) · [Training prompts](#customize-training-with-prompts) ·
 [Daily scheduling](#schedule-daily-training) ·
-[Local Web panel](#run-the-local-web-panel)
+[Local Web panel](#run-the-local-web-panel) ·
+[MCP server](#run-the-mcp-server-preview) · [Commands](#commands)
 
 ## What works
 
 - Create a daily plan from saved records.
-- Continue unfinished practice before adding new work.
+- Continue unfinished practice first by default, or preview a custom daily mix.
 - Record A–F results, time, and optional details.
 - Keep feedback history and accept explicit corrections.
 - Retry a submission without counting it twice.
@@ -31,18 +33,23 @@ plans, records feedback in the same database, and shows topic completion rates.
 - View existing daily plans and save feedback through the optional local Web panel.
 - Read independent completion rates by topic and language, with sample counts.
 
-The default language is Java. The default daily plan target is five problems.
-Unfinished work uses the same plan capacity. A large backlog can use every slot.
-The default profile has no phase system. The optional `tokyo-interview-v1` profile
-supports four base slots, one normal supplement, and a justified sixth item.
-Language, daily total, timezone, preferred run time, and review rules are configurable.
+The `standard` profile defaults to five Java problems per day. Unfinished work
+can fill every slot. You can change the language, daily target, problem mix,
+timezone, preferred run time, and review rules.
 Scope policies constrain eligibility. They do not replace the learning rules.
+
+Use `init --profile tokyo-interview-v1` for the optional
+[interview profile](skills/algorithm-coach/references/interview-profile.md).
+It requires research for new problems. Without a custom mix, it targets up to
+four base items and one supplement, subject to `daily_count`. A sixth slot
+requires a target of at least six and either unfinished work or a recorded
+justification.
 
 ## Requirements
 
 - Python 3.12 or later, with `sqlite3` and timezone data.
 - A private directory on local disk for a schema version 4 database.
-- For chat workflows, a Skill host that can run local commands and read and write that directory.
+- For the local Skill, a host that can run commands and read and write that directory.
 
 The terminal commands also work without an agent. With a text-only or remote
 client that cannot reach your local workspace, use the CLI or local Web panel for
@@ -75,7 +82,7 @@ subcommand to select the store for one invocation.
 ### Load the Skill in your agent
 
 Build the full Skill into a new directory for your host. The bundle includes
-`SKILL.md`, supporting files, and the Python runtime.
+`SKILL.md`, supporting files, and the Python source. It uses your installed Python.
 
 ```sh
 # Codex
@@ -123,13 +130,16 @@ read an existing assignment. Both commands accept `--date YYYY-MM-DD`.
 ```mermaid
 flowchart TD
     accTitle: Choose a daily training command
-    accDescr: Use show to read a saved plan, plan to save or reuse a plan, or start-session to prepare the plan and panel. Open the returned URL when Web is ready. Otherwise, use the saved plan in chat or the CLI.
+    accDescr: Use show to read a saved plan, plan to save or reuse a plan, or start-session to prepare the plan and panel. Check the reason if planning is blocked. With a saved plan, use the panel when ready or give feedback in chat or the CLI.
     task(["What do you need?"])
     task -->|Read a saved plan| read["show"]
     task -->|Plan and Web panel| session["start-session"]
     task -->|Prepare a plan| plan["plan"]
-    session -->|Web ready| browser["Open the returned URL"]
-    session -->|Web unavailable| fallback["Use the saved plan<br/>in chat or the CLI"]
+    session -->|Web ready with a plan| browser["Open the returned URL"]
+    session -->|Web unavailable with a plan| fallback["Use the saved plan<br/>in chat or the CLI"]
+    session -->|Plan blocked| reason["Check the planning reason"]
+    plan -->|Plan saved| fallback
+    plan -->|Plan blocked| reason
     classDef default fill:transparent,stroke:#8a9bb0
     classDef accent fill:#e8f1ff,stroke:#3d67aa,color:#102240,stroke-width:2px
     class session,browser accent
@@ -142,9 +152,12 @@ python3.12 skills/algorithm-coach/scripts/coach.py show
 
 The planner uses saved practice, due reviews, and the active scope to select from
 the catalog. Running `plan` again for the same date returns the published plan.
-The next training date can continue the same unfinished attempt. To limit the
-selection or expand the catalog, see [training scope](#set-a-training-scope) and
-[problem metadata](#add-problem-metadata).
+The next training date can continue the same unfinished attempt.
+
+A partial plan reports its shortfall in `data.diagnostics`. If no item can be
+scheduled, `plan` returns `data.status: "blocked"` and `data.diagnostics.reason`.
+It saves no plan. In that case, `show` returns `not_found`.
+See [training scope](#set-a-training-scope) and [problem metadata](#add-problem-metadata).
 
 ### Customize training with prompts
 
@@ -161,6 +174,38 @@ for the update. Read back the saved target and language.
 
 The target includes unfinished work and reviews. New settings apply when a
 plan is first saved. The active scope and training profile can limit the result.
+
+#### Preview a daily problem mix
+
+```text
+Use the algorithm-coach Skill. Preview three slots for tomorrow in my workspace
+timezone. Choose two due retests for recorded weaknesses and one new problem.
+Show any missing slots and unfinished work left pending. Wait for my approval
+before saving the settings. Keep my scheduled time unchanged.
+```
+
+The CLI can preview the same mix without saving settings or allocating attempts.
+It defaults to today. Add `--date YYYY-MM-DD` to preview another training date.
+
+```sh
+python3.12 skills/algorithm-coach/scripts/coach.py config --preview \
+  --changes '{"daily_count":3,"daily_mix":{"slots":[{"category":"weak","count":2},{"category":"new","count":1}]}}'
+```
+
+The planner fills slots in order. Counts must sum to `daily_count`. A `weak`
+slot takes a due retest with recorded weakness. A `review` slot takes other due
+retests. A `new` slot requires a problem with no recorded practice in any language.
+
+By default, unfinished attempts use only `continue` slots. This example leaves
+them pending. Set `daily_mix.continuation` to `fill_unused` to let them fill
+unused slots. The preview still reports gaps in `data.daily_mix.category_shortfalls`.
+See `data.daily_mix.unallocated_backlog` for work left pending.
+
+To save the mix, replace `--preview` with `--expected-revision` and the value
+of `data.current_revision`. Omit `--date`. Published plans keep their items.
+Set `daily_mix` to `null` to restore the profile's selection rules. This leaves
+`daily_count` unchanged unless you update it too.
+See [daily mix and run time](skills/algorithm-coach/references/settings.md).
 
 #### Choose topics, difficulty, and a daily cap
 
@@ -217,7 +262,10 @@ You can then say, for example, "The first problem is D. I spent 20 minutes."
 The Skill records the result through the tool and checks its receipt.
 You do not need to paste plan data into the conversation each day.
 
-For direct CLI use, replace the synthetic attempt ID below with one from the plan.
+For direct CLI use, take `attempt_id` and `attempt.revision` from the same item
+in `show`. Pass the revision as `--expected-revision`. The example assumes a
+first report at revision 0. A continued attempt may already have feedback.
+Report cumulative minutes for the whole attempt.
 Choose one submission ID for this action. Reuse it only when retrying that action.
 
 ```sh
@@ -231,22 +279,35 @@ python3.12 skills/algorithm-coach/scripts/coach.py state
 
 ## Schedule daily training
 
-Set the daily trigger in your agent or system scheduler. The stored `run_time`
-records the desired local time; it does not start runs. The workspace timezone
-determines the training date.
-
-To change the time, save it and compare the host task with it:
+Your agent or system scheduler starts each run. The optional `run_time` setting
+records the desired local time. The workspace timezone determines the training
+date. Read `config` first and use its `data.revision` for the update. The example
+uses revision 1 from the quick start and sets the time to 08:00.
 
 ```sh
-python3.12 skills/algorithm-coach/scripts/coach.py config --changes '{"run_time":"09:00"}' --expected-revision 3
+python3.12 skills/algorithm-coach/scripts/coach.py config
+python3.12 skills/algorithm-coach/scripts/coach.py config \
+  --changes '{"run_time":"08:00"}' --expected-revision 1
 python3.12 skills/algorithm-coach/scripts/coach.py schedule show
-python3.12 skills/algorithm-coach/scripts/coach.py schedule check --observed-rrule "FREQ=DAILY;BYHOUR=9;BYMINUTE=0" --observed-timezone Asia/Tokyo
 ```
 
-Edit the existing scheduled task in place. Do not create a second task. Keep
-times and problem counts out of the task prompt; let it follow saved settings.
-See [daily mix and run time](skills/algorithm-coach/references/settings.md)
-for category slots such as two weak problems and one new problem per day.
+`schedule show` returns the workspace ID, daily rule, cron expression, next runs,
+and any timing warnings. If no time is saved, it reports `configured: false`.
+For a new task, choose one scheduler below. To change an existing task, edit it
+in place. Keep times and problem counts out of the task prompt.
+
+After setup, pass the rule and timezone shown by your scheduler to `schedule check`.
+Use either the daily rule or the five cron fields. These examples assume UTC.
+
+```sh
+python3.12 skills/algorithm-coach/scripts/coach.py schedule check \
+  --observed-rrule "FREQ=DAILY;BYHOUR=8;BYMINUTE=0" --observed-timezone UTC
+python3.12 skills/algorithm-coach/scripts/coach.py schedule check \
+  --observed-cron "0 8 * * *" --observed-timezone UTC
+```
+
+Check `data.match` and `data.differences`. The command compares the supplied
+values with the saved settings. It cannot read or edit the scheduler itself.
 
 ### Run the Skill on a schedule
 
@@ -295,12 +356,12 @@ Read the session URL and status from `last-scheduled-run.log`.
 
 ### Prepare the Web environment
 
-Use Python 3.12 or later and Node.js 24. Run this setup once from the repository
-root. Use a browser on the same computer as the service. Managed startup is
-available on macOS and Linux.
+Use Python 3.12 or later and Node.js 24. Run this setup from the repository root.
+Reuse the MCP environment if you already have one. Use a browser on the same
+computer as the service. Managed startup is available on macOS and Linux.
 
 ```sh
-python3.12 -m venv .venv
+python3.12 -m venv .venv  # Skip this line if .venv exists.
 .venv/bin/python -m pip install -r requirements-web.txt
 npm ci --prefix web
 npm run build --prefix web
@@ -327,10 +388,12 @@ To start from the checkout, use the same private data directory as the Skill.
 .venv/bin/python skills/algorithm-coach/scripts/coach.py start-session
 ```
 
-`start-session` saves or reuses the plan and starts or reuses its Web service.
+`start-session` returns `data.plan` and `data.web` separately. Check the plan
+even when the service is ready. If `data.plan.status` is `blocked`, the panel
+has no assignment for that date. Check `data.plan.diagnostics.reason`.
 Open the exact `data.web.url` when `data.web.status` is `ready`. The URL binds the
 date and workspace identity. It contains the actual port. If Web startup fails,
-use the saved plan and give feedback in chat or the CLI.
+you can still give feedback on a saved plan in chat or the CLI.
 
 Inspect or stop the managed Web service with these commands.
 
@@ -372,16 +435,18 @@ The optional stdio MCP server exposes three tools over the shared Coach:
 `get_or_create_daily_plan`, `get_problem_history`, and `record_feedback`.
 It needs the `mcp` extra. The base install and the Skill stay dependency-free.
 
-Use the same `.venv` as the Web panel. Add the extra if it is missing.
+Use the same `.venv` as the Web panel. Set `ALGORITHM_COACH_DATA_DIR` to the
+absolute path of the initialized workspace from the [quick start](#set-up-the-workspace).
+The MCP server requires that path as a startup argument.
 
 ```sh
 python3.12 -m venv .venv  # Skip this line if .venv exists.
 .venv/bin/python -m pip install -e '.[mcp]'
-.venv/bin/python -m algorithm_coach.mcp_server --data-dir "$HOME/.local/share/algorithm-coach"
+.venv/bin/python -m algorithm_coach.mcp_server --data-dir "$ALGORITHM_COACH_DATA_DIR"
 ```
 
-- Run `algorithm-coach --data-dir <dir> init` first. The server does not
-  create a store. An uninitialized directory fails at startup and stays unchanged.
+- The server never creates a store. An uninitialized directory fails at startup
+  and stays unchanged.
 - The data directory is bound at startup. Tools do not accept paths.
 - stdout carries only the MCP protocol. Logs and startup errors go to stderr.
 - The server saves the `workspace_id` at startup. Every call checks it on the
@@ -417,11 +482,10 @@ python3.12 -m venv .venv  # Skip this line if .venv exists.
   `kind` (`progress` by default, or `correction`).
 - `changes` accepts only `result`, `elapsed_minutes`, and `blocked_on`.
   An omitted field keeps its saved value. An explicit `null` asks to clear it.
-- `progress` cannot undo saved facts. Use `kind: "correction"` to:
-  - clear or reduce a saved `elapsed_minutes`;
-  - clear a completed `result` (`A`, `B`, or `C`), or change it to `D`, `E`, or `F`.
-  A `progress` request that breaks these rules returns `validation_error` and
-  saves no revision.
+- Use `kind: "correction"` to clear or reduce cumulative minutes, undo a
+  completed result (`A`, `B`, or `C`), or reduce reported assistance (such as
+  changing `B` to `A`). These changes return `validation_error` under `progress`
+  and save no revision.
 - `expected_revision` must equal the current attempt revision.
 - Choose a new `submission_id` for each new report. Retry with the same ID and the
   same arguments to get the original receipt without a second write.
@@ -464,8 +528,10 @@ The steps below run it against a new synthetic workspace.
 
 - Model credentials stay in the host. The server child gets only `PYTHONPATH`
   and the MCP SDK's safe base environment.
-- Messages stay in host memory. The host hides `submission_id` from the model.
-  It creates the ID before sending and reuses it for the same write in one turn.
+- The chat host keeps conversation history in memory. It sends prompts and tool
+  results to the selected model provider. Use synthetic records for the demo.
+- The host hides the `submission_id` argument from the model. It creates the ID
+  before sending and reuses it for the same write in one turn.
 - If a receipt is lost or `record_feedback` returns `storage_error`, the host
   checks history by that ID. Without a match it reports the result as unconfirmed.
   It does not resend.
@@ -510,12 +576,12 @@ export ALGORITHM_COACH_MODEL='anthropic:<model-id>'
 
 Type these turns at the `you>` prompt:
 
-1. `今天只有 30 分钟，先继续昨天没做完的`
+1. `I only have 30 minutes today. Let's start with the problem I didn't finish yesterday.`
    The host trace should show a plan read that returns `missing`, then one
    call with `create_if_missing: true` that returns `created=True`. Today's
    plan item must have the seed's `attempt_id` and `revision=1`.
    Copy its `problem_id` from the trace.
-2. `刚才那题记成 C，累计用时 28 分钟`
+2. `Record a C for that problem. I spent 28 minutes on it in total.`
    The trace should show `record_feedback [applied]` with the same
    `attempt_id`, `revision=2`, and a new `submission_id`. Note both values.
 3. `exit`
@@ -595,18 +661,27 @@ is refused. Choose the next unpublished date or change the proposal.
 
 `daily_count` limits a generated plan. A policy `max_daily_count` is a hard shared
 limit for distinct daily allocations through planning and manual practice.
-Without that policy limit, manual practice has no implicit cap from `daily_count`.
+Manual practice does not use `daily_count` as a cap. The interview profile
+limits combined allocations to six per day even without a policy limit.
 See [policy rules and approval](docs/policies.md) for fields and examples.
 
 ## Add problem metadata
 
-Inspect a metadata batch before importing it:
+Preview the batch before importing it.
 
 ```sh
 python3.12 skills/algorithm-coach/scripts/coach.py catalog preview \
   --file examples/catalog-extra.toml
+```
+
+If `data.import_allowed` is true, replace `HASH_FROM_PREVIEW` with
+`data.payload_hash`. Check the receipt and read back the catalog.
+
+```sh
 python3.12 skills/algorithm-coach/scripts/coach.py catalog import \
-  --file examples/catalog-extra.toml --submission example-catalog-import
+  --file examples/catalog-extra.toml --submission example-catalog-import \
+  --expected-hash HASH_FROM_PREVIEW
+python3.12 skills/algorithm-coach/scripts/coach.py catalog
 ```
 
 Imports accept curated metadata only: ID, title, difficulty, tags, and an official
@@ -616,10 +691,8 @@ No remote scraping, full statement, paid content, or practice record is imported
 
 The preview reports new, identical, and conflicting entries without writing.
 Invalid input returns a validation error. A well-formed conflicting batch returns
-`import_allowed: false`. Its `payload_hash` is the normalized import identity.
-Use `--expected-hash HASH_FROM_PREVIEW` on import to reject changed content.
-The guard is optional for existing clients. The write still checks live conflicts.
-Confirm the applied receipt and read back `catalog` before reporting success.
+`import_allowed: false`. The optional `--expected-hash` guard rejects changes to
+the normalized batch. The write still checks live conflicts.
 
 For discovery, the host Agent can search official sources and prepare this file.
 The Python core has no network fetcher or model API dependency. A recommendation
@@ -648,7 +721,8 @@ has been checked. A timeout does not prove that a write failed.
 
 ## Installable Skill bundle
 
-Build into a new directory. The builder refuses to replace an existing destination.
+Use an absolute path to a new directory. The builder refuses to replace an
+existing destination.
 
 ```sh
 python3.12 scripts/packaging/build_skill.py --output /path/to/new/algorithm-coach
@@ -656,8 +730,12 @@ python3.12 scripts/packaging/build_skill.py --output /path/to/new/algorithm-coac
 
 The output includes `SKILL.md`, the entry script, and the Python core.
 It does not need the source checkout at runtime.
-Add that folder to a compatible host through its supported Skill mechanism.
+Add the output folder to a compatible host through its supported Skill mechanism.
 This command does not install into any account or global Skill directory.
+
+To include the built panel, run the [Web setup](#prepare-the-web-environment)
+first and add `--with-web`. The builder verifies and copies the UI assets and
+includes `requirements-web.txt`. Install the Web dependencies separately.
 
 Configure the same private data directory in that host's tool environment.
 If environment variables are unavailable, pass `--data-dir` before the subcommand.
@@ -668,15 +746,18 @@ Do not store private records inside the bundle.
 | Command | Purpose |
 | --- | --- |
 | `init` | Create the local workspace and save initial settings. |
-| `plan` | Ensure that a plan exists for a training date. |
+| `plan` | Save or reuse a plan, or report why planning is blocked. |
 | `show` | Read an existing plan. |
-| `start-session` | Prepare a daily plan and start or reuse the local Web service. |
+| `start-session` | Prepare a daily plan and start or reuse the local Web service. Use `--no-web` to skip startup. |
 | `web status` / `web stop` | Inspect or stop the managed Web service for this workspace. |
 | `feedback` | Append progress or a correction with a submission ID. |
 | `history --attempt/--problem` | Read attempt revisions or a problem's practice evidence. |
 | `receipt` | Check one submission. |
-| `state` | Read weak areas and review state. |
+| `state` | Read weak areas and review state. Use `--summary` to omit individual attempts. |
 | `config` | Read settings or update them with an expected revision. |
+| `config --preview` | Preview proposed settings and problem selection without saving or allocating attempts. |
+| `schedule show` | Show the saved time, scheduler expressions, next runs, and warnings. |
+| `schedule check` | Compare a supplied daily rule or cron expression and timezone with saved settings. |
 | `practice` | Start an explicit redo or review as a new attempt. |
 | `catalog` | Read problem metadata and official links. |
 | `catalog preview` | Validate and classify a batch without changing saved state. |
@@ -685,13 +766,19 @@ Do not store private records inside the bundle.
 | `policy get/history` | Read the effective policy, global version, or revision history. |
 | `policy propose/preview/activate` | Prepare, inspect, and explicitly activate a scope policy. |
 | `backup` | Write a consistent backup to a new destination. |
-| `check` | Check database integrity and references. |
+| `check` | Check database integrity, references, and stored checkpoint fields. |
 | `rebuild-state` | Rebuild derived learning state from stored records. |
-| `review evidence/status/submit` | Save code, inspect pending work, and persist scoped host analysis. |
+| `review evidence/status/submit` | Save code, inspect reviews, and save host analysis. Use `review status --pending` for pending or stale reviews. |
 | `training-context` | Append researched framework, source, and selection context. |
 
-Use `--help` for the exact options. Commands emit structured JSON.
-No command sends training records to a remote service.
+Use `--help` for the exact options. These CLI commands return structured JSON
+and keep training records local.
+
+`check` reports `integrity_error` for missing or mistyped required fields in
+stored learning checkpoints. See `error.details.invalid_fields` for the names.
+When rebuilding learning state, `tokyo-interview-v1` reports
+`checkpoint_rule_mismatch` for a missing or different `rule_version`.
+Preserve the original store and follow the [recovery guide](docs/backup-restore.md).
 
 ## Feedback meanings
 
@@ -711,17 +798,26 @@ See [feedback semantics](docs/feedback-semantics.md).
 
 ## Test
 
-No third-party test dependency is required.
-The MCP stdio client tests are skipped unless the `mcp` extra is installed.
-The chat host tests also need the `mcp-demo` extra. They use scripted models only.
-The demo tests run the seed guard with the base runtime. With the extras, they
-also run the scripted README demo and read it back through `read_history.py`.
+Run the core and standalone Skill tests without third-party packages.
+Use `-S` to skip loading site packages, as in CI.
 
 ```sh
-python3.12 -m unittest discover -s tests -v
+python3.12 -S -m unittest discover -s tests -v
 python3.12 scripts/checks/check_comments.py
 python3.12 scripts/checks/check_docs.py
 ```
+
+For the optional HTTP, MCP stdio, and chat host tests, use the shared `.venv`.
+The `mcp-demo` extra includes the MCP SDK. The chat tests use scripted models
+and need no API key. They run the demo and read it back through `read_history.py`.
+
+```sh
+python3.12 -m venv .venv  # Skip this line if .venv exists.
+.venv/bin/python -m pip install -r requirements-web.txt -e '.[mcp-demo]'
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+See [Web verification](docs/web.md#verify) for the frontend and browser checks.
 
 Tests use synthetic records in temporary directories.
 They cover the local feedback loop, repeat submissions, corrections, plan reruns,
@@ -735,9 +831,9 @@ local commands, repository rules, and the owner-authored PR exception.
 ## Architecture and next steps
 
 The core is independent of the conversation and transport.
-CLI and the optional HTTP API call the same application service.
+The CLI, HTTP API, and stdio MCP server call the same application service.
 The SQLite database is the only authority for this local workspace.
-Chat summaries and future browser caches are views or pending input.
+Chat summaries and unsaved browser drafts do not change the training record.
 
 See the [architecture](docs/architecture.md), [data model](docs/data-model.md),
 [policy guide](docs/policies.md), [backup guide](docs/backup-restore.md),
