@@ -108,6 +108,22 @@ class NativeRecordTests(unittest.TestCase):
         self.assertIsNone(evidence[0]["attempt_id"])
         self.assertIsNone(evidence[0]["occurred_at"])
 
+    def test_incomplete_stored_checkpoint_is_an_integrity_error(self) -> None:
+        """Inputs: a stored checkpoint without assessment_versions.
+        Outputs: an integrity error instead of a raw KeyError.
+
+        Logic: check checkpoint fields at the storage boundary before the core reads them.
+        Dependencies: the native record reader and the current checkpoint table.
+        """
+        body = {"state": {}, "evidence_coverage": "partial", "feedback_revisions": {}, "outcomes": {}}
+        self.coach._db().execute("INSERT INTO learning_checkpoints VALUES (?, ?, ?, ?)",
+                                 (self.problem_id, "Java", storage.canonical_json(body),
+                                  "2026-01-02T00:00:00+00:00"))
+        with self.assertRaises(CoachError) as raised:
+            self.coach._attempts()
+        self.assertEqual(raised.exception.code, "integrity_error")
+        self.assertEqual(raised.exception.details, {"invalid_fields": ["assessment_versions"]})
+
     def test_checkpoint_language_cannot_leak_to_another_language_attempt(self) -> None:
         """Inputs: Java history and a later Python attempt for the same problem.
         Outputs: a checkpoint bound solely to the matching language.

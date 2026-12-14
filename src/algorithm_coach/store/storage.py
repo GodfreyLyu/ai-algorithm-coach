@@ -53,6 +53,7 @@ def connect(path: Path) -> sqlite3.Connection:
         raise CoachError("not_initialized", "Initialize a regular local database first.")
     if os.name == "posix" and path.stat().st_mode & 0o077:
         raise CoachError("insecure_permissions", "The database must be private to its owner (mode 600).")
+    connection: sqlite3.Connection | None = None
     try:
         connection = sqlite3.connect(str(path), isolation_level=None, timeout=5)
         connection.row_factory = sqlite3.Row
@@ -62,7 +63,7 @@ def connect(path: Path) -> sqlite3.Connection:
         check_schema(connection)
         return connection
     except (sqlite3.Error, CoachError) as exc:
-        if "connection" in locals():
+        if connection is not None:
             connection.close()
         if isinstance(exc, CoachError):
             raise

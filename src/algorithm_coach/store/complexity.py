@@ -2,10 +2,16 @@
 
 from datetime import datetime, timezone
 import hashlib
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from ..errors import CoachError
 from . import storage
+
+if TYPE_CHECKING:
+    from .host import CoachHost
+else:
+    CoachHost = object
 
 
 def _now() -> str:
@@ -28,7 +34,7 @@ def _text(value: object, label: str, limit: int = 4000) -> str:
     return value
 
 
-class ComplexityMixin:
+class ComplexityMixin(CoachHost):
     """Add durable evidence and review use cases to the shared service."""
 
     def _save_operation(self, submission_id: str, operation: str, payload_hash: str, fields: dict) -> dict:

@@ -196,7 +196,7 @@ class StdioToolTests(unittest.TestCase):
         (result,) = self._calls((PLAN_TOOL, {"training_date": DAY, "create_if_missing": True}))
         return self._ok(result)
 
-    def _feedback(self, attempt_id: str, submission_id: str, revision: int, changes: dict,
+    def _feedback(self, attempt_id: str, submission_id: str, revision: object, changes: dict,
                   **extra: object) -> tuple[str, dict]:
         """Build one record_feedback request.
 

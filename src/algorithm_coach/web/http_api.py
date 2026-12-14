@@ -20,6 +20,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .. import __version__
 from ..errors import CoachError
@@ -172,7 +173,7 @@ def _reject_constant(value: str) -> None:
 class LocalRequestBoundary:
     """Check loopback hosts and explicit JSON origins before any business operation."""
 
-    def __init__(self, app: object, allowed_origin: str | None = None) -> None:
+    def __init__(self, app: ASGIApp, allowed_origin: str | None = None) -> None:
         """Inputs: an ASGI app and an optional local development origin.
         Outputs: a request boundary middleware instance.
 
@@ -182,7 +183,7 @@ class LocalRequestBoundary:
         self.app = app
         self.allowed_origin = _origin(allowed_origin) if allowed_origin is not None else None
 
-    async def __call__(self, scope: dict, receive: object, send: object) -> None:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Inputs: ASGI scope and channels. Outputs: one guarded HTTP response.
 
         Logic: reject unsafe browser writes and bound strict JSON before routing.
@@ -234,7 +235,7 @@ class LocalRequestBoundary:
                 return
             scope.setdefault("state", {})["feedback_json"] = parsed
 
-        async def safe_send(message: dict) -> None:
+        async def safe_send(message: Message) -> None:
             """Inputs: an ASGI response message. Outputs: the forwarded message.
 
             Logic: mark API responses private and non-cacheable.

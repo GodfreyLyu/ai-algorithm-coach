@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from typing import cast
 from uuid import UUID, uuid4
 
 from .. import __version__
@@ -39,7 +40,7 @@ def _result(status: str, reason: str | None = None, **fields: object) -> dict:
     Dependencies: the local runtime result contract.
     """
     allowed = {"action", "url", "instance_id", "store_id", "workspace_id", "app_version", "ui_build_id"}
-    result = {"status": status}
+    result: dict[str, object] = {"status": status}
     if reason is not None:
         result["reason"] = reason
     result.update({key: value for key, value in fields.items() if key in allowed and value is not None})
@@ -267,6 +268,8 @@ def _control_identity(data_dir: Path, directory: Path) -> dict:
             valid_workspace = False
         if not valid_workspace:
             raise CoachError("runtime_identity_mismatch", "Managed store identity is unavailable.") from None
+        # A valid workspace implies a loaded description and a text workspace ID.
+        description, workspace = cast(dict, description), cast(str, workspace)
         expected = store_id(data_dir / "coach.sqlite3", workspace)
         if description.get("store_id") != expected:
             raise CoachError("runtime_identity_mismatch", "Managed store identity does not match this location.") from None

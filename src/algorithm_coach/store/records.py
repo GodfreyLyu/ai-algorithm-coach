@@ -1,10 +1,37 @@
 """Read current practice records, selection history, and learning checkpoints."""
 
+from typing import TYPE_CHECKING
+
 from ..errors import CoachError
 from . import storage
 
+if TYPE_CHECKING:
+    from .host import CoachHost
+else:
+    CoachHost = object
 
-class PracticeRecordsMixin:
+# Each required checkpoint field and the JSON type the core reads from it.
+CHECKPOINT_FIELDS = {"state": dict, "feedback_revisions": dict, "assessment_versions": dict,
+                     "outcomes": dict, "evidence_coverage": str}
+
+
+def _checkpoint(body: str) -> dict:
+    """Inputs: stored checkpoint JSON text. Outputs: a checked checkpoint object.
+
+    Logic: require every field the core reads, with its JSON type, before use.
+    The optional rule_version must be text when present.
+    Dependencies: storage.decode_object, CHECKPOINT_FIELDS, and CoachError.
+    """
+    checkpoint = storage.decode_object(body, "learning checkpoint")
+    invalid = sorted(name for name, kind in CHECKPOINT_FIELDS.items() if not isinstance(checkpoint.get(name), kind))
+    if "rule_version" in checkpoint and not isinstance(checkpoint["rule_version"], str):
+        invalid.append("rule_version")
+    if invalid:
+        raise CoachError("integrity_error", "Stored learning checkpoint is incomplete.", {"invalid_fields": invalid})
+    return checkpoint
+
+
+class PracticeRecordsMixin(CoachHost):
     """Provide native record queries for the shared application service."""
 
     def _attempts(self) -> list[dict]:
@@ -23,7 +50,7 @@ class PracticeRecordsMixin:
         contexts = {}
         for row in connection.execute("SELECT attempt_id, body FROM training_contexts WHERE attempt_id IS NOT NULL ORDER BY id"):
             contexts[row["attempt_id"]] = storage.decode_object(row["body"], "practice context")
-        checkpoints = {(row["problem_id"], row["language"]): storage.decode_object(row["body"], "learning checkpoint")
+        checkpoints = {(row["problem_id"], row["language"]): _checkpoint(row["body"])
                        for row in connection.execute("SELECT problem_id, language, body FROM learning_checkpoints")}
         result = []
         for row in rows:

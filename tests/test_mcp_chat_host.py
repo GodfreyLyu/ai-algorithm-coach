@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,12 +31,14 @@ def _load_chat() -> Any:
     Dependencies: importlib.util and the repository layout.
     """
     spec = importlib.util.spec_from_file_location("coach_mcp_chat", ROOT / "examples" / "coach_mcp" / "chat.py")
+    if spec is None or spec.loader is None:
+        raise ImportError("Cannot load the example script.")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-if DEMO_AVAILABLE:
+if TYPE_CHECKING or DEMO_AVAILABLE:
     from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
     from pydantic_ai.models.function import FunctionModel
     from pydantic_ai.toolsets import WrapperToolset
@@ -149,7 +151,7 @@ def _plan_step(messages: list) -> list:
     return [ToolCallPart(PLAN_TOOL, {"training_date": DAY, "create_if_missing": True})]
 
 
-def _feedback_step(changes: dict, revision: int | None = None, **extra: Any) -> Callable[[list], list]:
+def _feedback_step(changes: dict, revision: object = None, **extra: Any) -> Callable[[list], list]:
     """Build a model step that writes feedback for the first plan item.
 
     Inputs: Changes, an optional fixed expected revision, and extra arguments.
@@ -299,6 +301,8 @@ class ChatHostHelperTests(unittest.TestCase):
 @unittest.skipUnless(DEMO_AVAILABLE, SKIP_REASON)
 class ChatHostStdioTests(unittest.TestCase):
     """Drive the chat host through scripted models and a real stdio server process."""
+
+    ledger: Any
 
     def setUp(self) -> None:
         """Create one initialized synthetic workspace.

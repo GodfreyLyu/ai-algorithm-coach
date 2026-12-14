@@ -5,6 +5,7 @@ import importlib.util
 from pathlib import Path
 import sys
 import tempfile
+from typing import TYPE_CHECKING, Any
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from algorithm_coach.service import Coach
 
 WEB_AVAILABLE = all(importlib.util.find_spec(name) is not None for name in ("fastapi", "httpx", "uvicorn"))
-if WEB_AVAILABLE:
+if TYPE_CHECKING or WEB_AVAILABLE:
     from fastapi.testclient import TestClient
     from algorithm_coach.web.http_api import create_app
 
@@ -56,7 +57,7 @@ class HttpReviewTests(unittest.TestCase):
         return {"submission_id": submission, "expected_revision": revision,
                 "document": {"code": "int identity(int n) { return n; }", "language": "Java", "input_definition": "n is one integer"}}
 
-    def _post(self, body: dict) -> object:
+    def _post(self, body: dict) -> Any:
         """Inputs: one evidence request. Outputs: its local HTTP response.
 
         Logic: bind the operation to the known store and same local origin.

@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+from typing import TYPE_CHECKING, Any
 import unittest
 from zoneinfo import ZoneInfo
 
@@ -18,7 +19,7 @@ from algorithm_coach.errors import CoachError
 from algorithm_coach.service import Coach
 
 WEB_AVAILABLE = all(importlib.util.find_spec(name) is not None for name in ("fastapi", "httpx", "uvicorn"))
-if WEB_AVAILABLE:
+if TYPE_CHECKING or WEB_AVAILABLE:
     from fastapi.testclient import TestClient
     from algorithm_coach.web.http_api import create_app
 
@@ -61,7 +62,7 @@ class HttpApiTests(unittest.TestCase):
         """
         return {"submission_id": submission, "expected_revision": revision, "changes": changes if changes is not None else {"result": "A", "elapsed_minutes": 20}, "kind": kind, "occurred_at": "2026-01-02T12:00:00+09:00"}
 
-    def _post(self, body: dict, client: object = None) -> object:
+    def _post(self, body: dict, client: "TestClient | None" = None) -> Any:
         """Inputs: feedback JSON and optional client. Outputs: an HTTP response.
 
         Logic: submit through the same-origin browser boundary.
